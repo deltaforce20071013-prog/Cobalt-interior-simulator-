@@ -1,0 +1,373 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cobalt Simulator 3D</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080b10;color:white;font-family:Arial,sans-serif;overflow:hidden}
+#scene{position:fixed;inset:0}
+.hud{position:fixed;inset:0;pointer-events:none}
+.top{
+ position:absolute;top:12px;left:12px;right:12px;
+ display:flex;justify-content:space-between;align-items:center;
+}
+.logo{font-weight:bold;letter-spacing:2px;color:#42dfff}
+.status{background:#101923dd;padding:9px 13px;border-radius:12px;font-size:12px}
+.bottom{
+ position:absolute;bottom:12px;left:10px;right:10px;
+ display:flex;justify-content:center;gap:7px;flex-wrap:wrap;
+ pointer-events:auto;
+}
+button{
+ border:1px solid #31566a;background:#111d29;color:white;
+ padding:12px 15px;border-radius:12px;font-size:13px;
+}
+button:active{background:#087d9c}
+.panel{
+ display:none;position:fixed;inset:0;background:#050a10ee;
+ z-index:5;padding:20px;overflow:auto;
+}
+.panel.active{display:flex;align-items:center;justify-content:center}
+.window{
+ width:min(440px,100%);background:#111b27;
+ border:1px solid #28647a;border-radius:20px;padding:20px;
+ box-shadow:0 0 35px #00cfff22;
+}
+h2{color:#43dcff;margin-top:0}
+.big{font-size:38px;text-align:center;margin:22px}
+.actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.actions button{min-width:75px}
+.back{background:#263442;margin-top:20px;width:100%}
+.info{color:#a9bdc9;font-size:13px;line-height:1.6}
+</style>
+</head>
+<body>
+
+<div id="scene"></div>
+
+<div class="hud">
+ <div class="top">
+  <div class="logo">COBALT 3D</div>
+  <div class="status" id="status">P | MOTOR OFF</div>
+ </div>
+ <div class="bottom">
+  <button onclick="openPanel('steering')">RUL</button>
+  <button onclick="openPanel('gear')">SKORS</button>
+  <button onclick="openPanel('media')">MULTIMEDIA</button>
+  <button onclick="openPanel('stalk')">DASTAKLAR</button>
+ </div>
+</div>
+
+<div class="panel" id="panel">
+ <div class="window">
+  <h2 id="panelTitle">Boshqaruv</h2>
+  <div id="panelContent"></div>
+  <button class="back" onclick="closePanel()">← SALONGA QAYTISH</button>
+ </div>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111820);
+
+const camera = new THREE.PerspectiveCamera(
+  sixty(), window.innerWidth/window.innerHeight, 0.1, 100
+);
+function sixty(){return 60}
+camera.position.set(0,1.75,5.7);
+camera.lookAt(0,1.25,-0.4);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x343b48,2));
+
+const light=new THREE.DirectionalLight(0xffffff,2);
+light.position.set(-3,7,5);
+light.castShadow=true;
+scene.add(light);
+
+function material(color,roughness=.7,metalness=0){
+ return new THREE.MeshStandardMaterial({color,roughness,metalness});
+}
+
+const black=material(0x171b20);
+const dark=material(0x292f35);
+const gray=material(0x737b83);
+const silver=material(0x9da7ad,.35,.6);
+const glass=new THREE.MeshStandardMaterial({
+ color:0x6093a9,transparent:true,opacity:.12,
+ roughness:.15,side:THREE.DoubleSide
+});
+
+function box(name,x,y,z,w,h,d,mat,action=null){
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+ mesh.position.set(x,y,z);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+ mesh.userData.action=action;
+ scene.add(mesh);
+ return mesh;
+}
+
+// Pol va salonning asosiy qismlari
+box('floor',0,.25,0,3.7,.3,4,black);
+box('dashboard',0,1.25,.1,3.5,.65,.85,dark);
+box('dashboard top',0,1.62,-.05,3.5,.12,.85,black);
+box('left door',-1.85,1.1,.6,.2,1.4,3,gray);
+box('right door',1.85,1.1,.6,.2,1.4,3,gray);
+
+// Old oyna
+const windshield=new THREE.Mesh(
+ new THREE.PlaneGeometry(3.7,1.5),glass
+);
+windshield.position.set(0,2.35,-.7);
+scene.add(windshield);
+
+// Markaziy konsol
+box('console',0,1.15,.58,.95,.85,.18,black);
+box('screen',0,1.48,.475,.72,.4,.035,
+ material(0x07131d,.25,.2),'media');
+
+// Ekran ramkasi
+box('screen frame',0,1.48,.51,.81,.49,.025,silver);
+
+// Havo chiqarish panjaralari
+box('left vent',-.55,1.5,.48,.32,.15,.12,black);
+box('right vent',.55,1.5,.48,.32,.15,.12,black);
+
+// Konditsioner tugmalari
+for(let i=0;i<3;i++){
+ const x=(i-1)*.25;
+ box('climate',x,.92,.56,.15,.15,.1,silver);
+}
+
+// Rul
+const wheelGroup=new THREE.Group();
+wheelGroup.position.set(-.95,1.35,.75);
+scene.add(wheelGroup);
+
+const wheel=new THREE.Mesh(
+ new THREE.TorusGeometry(.39,.065,12,48),
+ black
+);
+wheelGroup.add(wheel);
+
+const center=new THREE.Mesh(
+ new THREE.CylinderGeometry(.18,.18,.13,32),
+ dark
+);
+center.rotation.x=Math.PI/2;
+wheelGroup.add(center);
+
+const spoke1=box('spoke',0,0,0,.09,.5,.09,silver);
+spoke1.position.y=-.05;
+wheelGroup.add(spoke1);
+
+const spoke2=box('spoke',0,0,0,.55,.08,.09,silver);
+wheelGroup.add(spoke2);
+
+// Ruldagi Chevrolet belgisi
+const emblem=new THREE.Mesh(
+ new THREE.BoxGeometry(.19,.07,.02),
+ material(0xd5a72c,.3,.7)
+);
+emblem.position.z=.09;
+wheelGroup.add(emblem);
+
+// Asboblar paneli
+box('instrument',-.95,1.75,.25,.8,.4,.25,black);
+
+// Skors
+box('gear base',.05,.55,1.15,.6,.15,.6,black);
+const gear=box('gear lever',.05,.83,1.15,.13,.5,.13,silver,'gear');
+
+// O‘rindiqlar
+for(const x of [-.85,.85]){
+ box('seat bottom',x,.55,2, .85,.3,.9,dark);
+ box('seat back',x,1.25,2.35,.85,1.2,.3,gray);
+}
+
+// Orqa ko‘zgular
+box('mirror',0,2.65,-.15,.45,.13,.08,black);
+
+// Boshqa detallar
+box('roof',0,3.05,.3,3.8,.12,3.8,dark);
+box('left pillar',-1.7,2.15,-.35,.12,1.7,.12,gray);
+box('right pillar',1.7,2.15,-.35,.12,1.7,.12,gray);
+
+// Boshlang‘ich holatlar
+let state={
+ gear:'P',
+ steering:0,
+ leftSignal:false,
+ rightSignal:false,
+ wiper:false,
+ music:false,
+ theme:'NEON'
+};
+
+try{
+ const saved=localStorage.getItem('cobaltState');
+ if(saved) state={...state,...JSON.parse(saved)};
+}catch(e){}
+
+function save(){
+ localStorage.setItem('cobaltState',JSON.stringify(state));
+ updateStatus();
+}
+
+function updateStatus(){
+ document.getElementById('status').textContent=
+ state.gear+' | '+(state.music?'MUSIC ON':'MOTOR OFF');
+}
+
+function openPanel(type){
+ const panel=document.getElementById('panel');
+ const title=document.getElementById('panelTitle');
+ const content=document.getElementById('panelContent');
+ panel.classList.add('active');
+
+ if(type==='steering'){
+  title.textContent='RUL SIMULATOR';
+  content.innerHTML=`
+   <div class="big" id="angle">${state.steering}°</div>
+   <div class="actions">
+    <button onclick="turn(-10)">← CHAP</button>
+    <button onclick="turn(10)">O‘NG →</button>
+    <button onclick="resetWheel()">0°</button>
+   </div>
+   <p class="info">Rul burchagi: chap va o‘ng tomonga boshqariladi.</p>`;
+ }
+
+ if(type==='gear'){
+  title.textContent='UZATMALAR QUTISI';
+  content.innerHTML=`
+   <div class="big" id="gearValue">${state.gear}</div>
+   <div class="actions">
+    ${['P','R','N','D'].map(g=>
+     `<button onclick="setGear('${g}')">${g}</button>`
+    ).join('')}
+   </div>
+   <p class="info">Tanlangan uzatma salonga qaytganda ham saqlanadi.</p>`;
+ }
+
+ if(type==='media'){
+  title.textContent='COBALT FUTURE MEDIA';
+  content.innerHTML=`
+   <div class="big">◈</div>
+   <h3>Multimedia markazi</h3>
+   <div class="actions">
+    <button onclick="toggleMusic()">▶ / ❚❚</button>
+    <button onclick="changeTheme()">THEME</button>
+   </div>
+   <p class="info">Musiqa: ${state.music?'Ijroda':'To‘xtatilgan'}</p>
+   <p class="info">Mavzu: ${state.theme}</p>`;
+ }
+
+ if(type==='stalk'){
+  title.textContent='DASTAKLAR';
+  content.innerHTML=`
+   <h3>Pavarotnik</h3>
+   <div class="actions">
+    <button onclick="signal('left')">← CHAP</button>
+    <button onclick="signal('right')">O‘NG →</button>
+   </div>
+   <p class="info">Chap: ${state.leftSignal?'YONIQ':'O‘CHIQ'}</p>
+   <p class="info">O‘ng: ${state.rightSignal?'YONIQ':'O‘CHIQ'}</p>
+   <hr>
+   <h3>Oyna artgich</h3>
+   <div class="actions">
+    <button onclick="toggleWiper()">ARTGICH ON/OFF</button>
+   </div>
+   <p class="info">Holati: ${state.wiper?'YONIQ':'O‘CHIQ'}</p>`;
+ }
+}
+
+function closePanel(){
+ document.getElementById('panel').classList.remove('active');
+ updateStatus();
+}
+
+window.openPanel=openPanel;
+window.closePanel=closePanel;
+
+window.turn=(v)=>{
+ state.steering=Math.max(-450,Math.min(450,state.steering+v));
+ wheelGroup.rotation.z=-state.steering*Math.PI/180;
+ document.getElementById('angle').textContent=state.steering+'°';
+ save();
+};
+
+window.resetWheel=()=>{
+ state.steering=0;
+ wheelGroup.rotation.z=0;
+ document.getElementById('angle').textContent='0°';
+ save();
+};
+
+window.setGear=(g)=>{
+ state.gear=g;
+ document.getElementById('gearValue').textContent=g;
+ save();
+};
+
+window.toggleMusic=()=>{
+ state.music=!state.music;
+ openPanel('media');
+ save();
+};
+
+window.changeTheme=()=>{
+ state.theme=state.theme==='NEON'?'PURPLE':'NEON';
+ openPanel('media');
+ save();
+};
+
+window.signal=(side)=>{
+ if(side==='left'){
+  state.leftSignal=!state.leftSignal;
+  if(state.leftSignal)state.rightSignal=false;
+ }else{
+  state.rightSignal=!state.rightSignal;
+  if(state.rightSignal)state.leftSignal=false;
+ }
+ openPanel('stalk');
+ save();
+};
+
+window.toggleWiper=()=>{
+ state.wiper=!state.wiper;
+ openPanel('stalk');
+ save();
+};
+
+// Saqlangan rul holatini tiklash
+wheelGroup.rotation.z=-state.steering*Math.PI/180;
+updateStatus();
+
+// Ekran o‘lchamiga moslashish
+window.addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+
+function animate(){
+ requestAnimationFrame(animate);
+ renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>
